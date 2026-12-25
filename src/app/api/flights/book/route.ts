@@ -1,10 +1,16 @@
 import { NextResponse } from "next/server";
+import { duffelMode } from "@/lib/flights/duffel-mode";
 
 /**
  * Flight booking — creates a Duffel order for one offer.
  *
  * This is a customer-facing route: it is deliberately NOT behind the admin
  * cookie. It is rate limited per IP instead.
+ *
+ * Bookings are allowed only against a Duffel TEST key. A live key, or a key
+ * whose environment cannot be identified, is refused with 403 before the
+ * route does anything else. Lifting that needs real passenger details and
+ * payment collection, not just a flag.
  *
  * On payment: the order settles against the Duffel account balance, for the
  * airline fare exactly as the offer quoted it. Nothing is collected from the
@@ -71,6 +77,27 @@ export async function POST(req: Request) {
       return local(`Too many booking attempts. Wait a minute and try again.`, 429);
     }
 
+    // --- Environment guard ------------------------------------------------
+    // Checked before anything else is read, so a live or unidentifiable key
+    // is refused before this route can reach Duffel at all. The token's mode
+    // is derived server-side from its prefix; the token itself is never
+    // returned, logged or otherwise exposed.
+    const token = process.env.DUFFEL_ACCESS_TOKEN;
+    if (!token) return local("DUFFEL_ACCESS_TOKEN is not configured.", 500);
+
+    const mode = duffelMode(token);
+    if (mode === "live") {
+      return local(
+        "Live booking is not enabled yet. Payment collection and real passenger details are required before live ticketing.",
+        403,
+      );
+    }
+    if (mode !== "test") {
+      // Anything we cannot positively identify as test is refused. Failing
+      // closed matters here: an unrecognised prefix could be a live key.
+      return local("Booking environment could not be verified.", 403);
+    }
+
     const body = await req.json().catch(() => ({}));
 
     // --- Input validation -------------------------------------------------
@@ -117,9 +144,6 @@ export async function POST(req: Request) {
     }
     const given_name = nameParts[0];
     const family_name = nameParts.slice(1).join(" ");
-
-    const token = process.env.DUFFEL_ACCESS_TOKEN;
-    if (!token) return local("DUFFEL_ACCESS_TOKEN is not configured.", 500);
 
     // --- Create the order -------------------------------------------------
     const r = await fetch("https://api.duffel.com/air/orders", {
