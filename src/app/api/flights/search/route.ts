@@ -135,6 +135,12 @@ export async function POST(req: Request) {
         // The fare exactly as Duffel quoted it, in Duffel's own currency.
         base_amount: o.total_amount,
         currency,
+        // The same two values under Duffel's own field names. These are what
+        // the booking request sends back as the `payments` amount, which
+        // Duffel requires to match the offer exactly — so they are passed
+        // through verbatim and never reformatted or converted.
+        total_amount: o.total_amount,
+        total_currency: o.total_currency,
         // The fee is a PHP amount. We do not convert it into other currencies
         // and we do not invent an exchange rate, so for a non-PHP fare both of
         // these are null and the UI says the fee is not included yet.

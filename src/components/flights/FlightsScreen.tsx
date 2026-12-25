@@ -50,6 +50,9 @@ type Offer = {
   operating_carrier: string | null;
   base_amount: string;
   currency: string;
+  /** Duffel's own total for this offer. Sent back as the payment amount. */
+  total_amount: string;
+  total_currency: string;
   fee_php: number | null;
   grand_total: string | null;
 };
@@ -321,6 +324,11 @@ export function FlightsScreen() {
           offer_id: offer.offer_id || offer.id,
           passenger_ids: offer.passenger_ids,
           passenger: name.trim(),
+          // Duffel's own total for this offer, verbatim. Deliberately NOT the
+          // figure on screen: the display-currency selector only changes what
+          // is rendered, never what is booked.
+          total_amount: offer.total_amount ?? offer.base_amount,
+          total_currency: offer.total_currency ?? offer.currency,
         }),
       });
       const data = await res.json();

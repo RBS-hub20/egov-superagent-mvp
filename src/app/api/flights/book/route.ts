@@ -6,10 +6,15 @@ import { NextResponse } from "next/server";
  * This is a customer-facing route: it is deliberately NOT behind the admin
  * cookie. It is rate limited per IP instead.
  *
- * What this route does NOT do yet, despite what the old success message
+ * On payment: the order settles against the Duffel account balance, for the
+ * airline fare exactly as the offer quoted it. Nothing is collected from the
+ * customer here — no card is taken and our PHP 350 service fee is not part of
+ * what Duffel settles.
+ *
+ * What this route still does NOT do, despite what an old success message once
  * claimed: it does not create an eTravel declaration, it does not write to
- * `flight_orders`, and it does not collect payment. Those are later phases —
- * do not re-add any message that says otherwise.
+ * `flight_orders`, and it does not charge the customer. Those are later
+ * phases — do not re-add any message that says otherwise.
  */
 
 /** Rate limit: booking attempts allowed per IP inside the window. */
@@ -84,6 +89,28 @@ export async function POST(req: Request) {
       return local("Passenger name is required.");
     }
 
+    // Duffel requires a payment on an instant order, and its amount must match
+    // the offer's own total exactly. These come straight from the offer and
+    // are sent back verbatim — never a converted display figure, and never
+    // with our PHP 350 service fee folded in. That fee is ours, collected
+    // separately; it is not part of what Duffel settles.
+    const totalAmountRaw: unknown = body.total_amount;
+    const totalAmount =
+      typeof totalAmountRaw === "string" || typeof totalAmountRaw === "number"
+        ? String(totalAmountRaw).trim()
+        : "";
+    const totalAmountNum = Number(totalAmount);
+    if (!totalAmount || !Number.isFinite(totalAmountNum) || totalAmountNum <= 0) {
+      return local("total_amount is required and must be a number greater than zero.");
+    }
+
+    const totalCurrencyRaw: unknown = body.total_currency;
+    const totalCurrency =
+      typeof totalCurrencyRaw === "string" ? totalCurrencyRaw.trim().toUpperCase() : "";
+    if (!/^[A-Z]{3}$/.test(totalCurrency)) {
+      return local("total_currency is required and must be a three-letter currency code.");
+    }
+
     const nameParts = passenger.trim().split(/\s+/);
     if (nameParts.length < 2) {
       return local("Passenger name needs a given name and a family name.");
@@ -125,6 +152,14 @@ export async function POST(req: Request) {
               email: "test@example.com",
               phone_number: "+639171234567",
               gender: "m",
+            },
+          ],
+          // The airline fare only, exactly as the offer quoted it.
+          payments: [
+            {
+              type: "balance",
+              amount: totalAmount,
+              currency: totalCurrency,
             },
           ],
         },
