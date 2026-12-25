@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { AirportField, toAirportValue, type AirportValue } from "./AirportField";
 import {
   AlertCircle,
   ArrowLeftRight,
@@ -143,8 +144,10 @@ export function FlightsScreen() {
   const dateId = `${uid}-date`;
   const nameId = `${uid}-name`;
 
-  const [from, setFrom] = useState("MNL");
-  const [to, setTo] = useState("SIN");
+  // Each airport field holds the text it displays plus the resolved IATA code.
+  // Only `.code` is ever sent to the search API.
+  const [from, setFrom] = useState<AirportValue>(() => toAirportValue("MNL"));
+  const [to, setTo] = useState<AirportValue>(() => toAirportValue("SIN"));
   const [date, setDate] = useState("2026-08-18");
   const [name, setName] = useState("");
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -166,6 +169,21 @@ export function FlightsScreen() {
   }
 
   async function search() {
+    // The API takes IATA codes only, so an unresolved field stops here rather
+    // than sending free text upstream.
+    if (!from.code) {
+      setStatus({ kind: "error", text: "LOCAL: pick an origin airport from the suggestions." });
+      return;
+    }
+    if (!to.code) {
+      setStatus({ kind: "error", text: "LOCAL: pick a destination airport from the suggestions." });
+      return;
+    }
+    if (from.code === to.code) {
+      setStatus({ kind: "error", text: "LOCAL: origin and destination are the same airport." });
+      return;
+    }
+
     setLoading(true);
     setStatus({ kind: "info", text: "Searching live fares…" });
     setOffers([]);
@@ -176,7 +194,7 @@ export function FlightsScreen() {
       const res = await fetch("/api/flights/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ from, to, departure_date: date }),
+        body: JSON.stringify({ from: from.code, to: to.code, departure_date: date }),
       });
       const data = await res.json();
       setMode((data.mode as Mode) ?? null);
@@ -184,7 +202,7 @@ export function FlightsScreen() {
       if (data.offers?.length) {
         setStatus({
           kind: "info",
-          text: `${data.offers.length} fare${data.offers.length === 1 ? "" : "s"} found for ${from} → ${to}.`,
+          text: `${data.offers.length} fare${data.offers.length === 1 ? "" : "s"} found for ${from.code} → ${to.code}.`,
         });
       } else {
         setStatus({
@@ -274,20 +292,16 @@ export function FlightsScreen() {
         className="rounded-3xl border border-slate-200/80 bg-white/90 p-5 shadow-xl shadow-slate-900/5 backdrop-blur sm:p-7"
       >
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_auto_1fr_1fr_1.2fr] lg:items-end lg:gap-3">
-          <div>
-            <label htmlFor={fromId} className={LABEL}>
-              <Plane className="h-3.5 w-3.5" aria-hidden /> From
-            </label>
-            <input
-              id={fromId}
-              value={from}
-              maxLength={3}
-              autoComplete="off"
-              placeholder="MNL"
-              onChange={(e) => setFrom(e.target.value.toUpperCase())}
-              className={`${FIELD} uppercase tracking-[0.12em]`}
-            />
-          </div>
+          <AirportField
+            id={fromId}
+            label="From"
+            icon={<Plane className="h-3.5 w-3.5" aria-hidden />}
+            placeholder="City or airport code"
+            value={from}
+            onChange={setFrom}
+            fieldClassName={FIELD}
+            labelClassName={LABEL}
+          />
 
           <div className="flex justify-center lg:pb-1">
             <button
@@ -301,20 +315,16 @@ export function FlightsScreen() {
             </button>
           </div>
 
-          <div>
-            <label htmlFor={toId} className={LABEL}>
-              <Plane className="h-3.5 w-3.5 -scale-x-100" aria-hidden /> To
-            </label>
-            <input
-              id={toId}
-              value={to}
-              maxLength={3}
-              autoComplete="off"
-              placeholder="SIN"
-              onChange={(e) => setTo(e.target.value.toUpperCase())}
-              className={`${FIELD} uppercase tracking-[0.12em]`}
-            />
-          </div>
+          <AirportField
+            id={toId}
+            label="To"
+            icon={<Plane className="h-3.5 w-3.5 -scale-x-100" aria-hidden />}
+            placeholder="City or airport code"
+            value={to}
+            onChange={setTo}
+            fieldClassName={FIELD}
+            labelClassName={LABEL}
+          />
 
           <div>
             <label htmlFor={dateId} className={LABEL}>
