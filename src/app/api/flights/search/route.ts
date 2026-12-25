@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { duffelMode } from "@/lib/flights/duffel-mode";
 
 /**
  * Flight search — proxies a Duffel offer request and returns the offers we can
@@ -16,18 +17,6 @@ const SERVICE_FEE_PHP = 350;
 
 /** How many offers we hand back to the UI. */
 const MAX_OFFERS = 15;
-
-/**
- * Which Duffel environment the configured token belongs to, derived from its
- * prefix. The token itself is never read into the response — only this label.
- * Anything we don't recognise is reported as "unknown" rather than guessed, so
- * the UI never claims a booking is live when we can't tell.
- */
-function duffelMode(token: string): "test" | "live" | "unknown" {
-  if (token.startsWith("duffel_test")) return "test";
-  if (token.startsWith("duffel_live")) return "live";
-  return "unknown";
-}
 
 function local(error: string, status = 400) {
   return NextResponse.json({ live: false, offers: [], error: `LOCAL: ${error}` }, { status });
