@@ -79,6 +79,20 @@ const MODE_COPY: Record<Mode, { label: string; detail: string; tone: string }> =
   },
 };
 
+/**
+ * Page subcopy, which has to match the environment actually in use — saying
+ * "Booking creates a real airline order" on a test key would be false.
+ * Before the first search the environment is not yet known, so the neutral
+ * line is used; it is true in every case.
+ */
+const MODE_SUBCOPY: Record<Mode, string> = {
+  test:
+    "Test fare search powered by Duffel. Bookings here create test orders only, not real tickets. " +
+    "eTravel is filed separately for now.",
+  live: "Live fare search powered by Duffel. eTravel is filed separately for now.",
+  unknown: "Fare search powered by Duffel. eTravel is filed separately for now.",
+};
+
 /** "2027-02-15T08:30:00" -> "08:30". Read off the string so an airport-local
  *  time is never shifted into the viewer's timezone. */
 function timeOf(iso: string | null): string | null {
@@ -250,8 +264,7 @@ export function FlightsScreen() {
           </span>
         </h1>
         <p className="mt-4 max-w-2xl text-[15px] leading-relaxed text-lp-body">
-          Live fare search powered by Duffel. Booking creates a real airline order — the eTravel
-          declaration is not bundled with it yet, so it still has to be filed on its own.
+          {MODE_SUBCOPY[mode ?? "unknown"]}
         </p>
       </header>
 

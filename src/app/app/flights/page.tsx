@@ -4,7 +4,9 @@ import { FlightsScreen } from "@/components/flights/FlightsScreen";
 export const metadata: Metadata = {
   title: "Flights",
   description:
-    "Live fare search via Duffel. Book a flight in a few taps — the eTravel declaration is still filed separately for now.",
+    // Static metadata cannot know which Duffel environment the key belongs to,
+    // so it stays neutral. The page itself states test vs live once known.
+    "Fare search via Duffel. Book a flight in a few taps — the eTravel declaration is still filed separately for now.",
   alternates: { canonical: "/app/flights" },
 };
 
