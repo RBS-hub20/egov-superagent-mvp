@@ -98,13 +98,35 @@ export async function POST(req: Request) {
       const base = parseFloat(o.total_amount);
       const feeApplies = currency === "PHP";
 
+      // Real itinerary detail, straight from the offer. Every field below is
+      // null when Duffel didn't return it — the UI hides what is null rather
+      // than filling a gap with an invented time, duration or stop count.
+      const slice = o.slices?.[0];
+      const segments: any[] = Array.isArray(slice?.segments) ? slice.segments : [];
+      const firstSeg = segments[0];
+      const lastSeg = segments[segments.length - 1];
+      const carrier = firstSeg?.marketing_carrier;
+      const flightNo = firstSeg?.marketing_carrier_flight_number;
+
       return {
         id: o.id,
         offer_id: o.id,
         passenger_ids,
         airline: o.owner?.name || "Airline",
-        from: o.slices?.[0]?.origin?.iata_code,
-        to: o.slices?.[0]?.destination?.iata_code,
+        from: slice?.origin?.iata_code,
+        to: slice?.destination?.iata_code,
+        from_name: slice?.origin?.name ?? null,
+        to_name: slice?.destination?.name ?? null,
+        from_city: slice?.origin?.city_name ?? null,
+        to_city: slice?.destination?.city_name ?? null,
+        // Local airport times as Duffel states them, passed through verbatim.
+        departing_at: firstSeg?.departing_at ?? null,
+        arriving_at: lastSeg?.arriving_at ?? null,
+        // ISO 8601 duration, e.g. "PT3H55M".
+        duration: slice?.duration ?? firstSeg?.duration ?? null,
+        stops: segments.length > 0 ? segments.length - 1 : null,
+        flight_number: carrier?.iata_code && flightNo ? `${carrier.iata_code}${flightNo}` : null,
+        operating_carrier: firstSeg?.operating_carrier?.name ?? null,
         // The fare exactly as Duffel quoted it, in Duffel's own currency.
         base_amount: o.total_amount,
         currency,

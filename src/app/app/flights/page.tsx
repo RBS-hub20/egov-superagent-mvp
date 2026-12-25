@@ -4,10 +4,14 @@ import { FlightsScreen } from "@/components/flights/FlightsScreen";
 export const metadata: Metadata = {
   title: "Flights",
   description:
-    "Search sample fares and raise the bundled eTravel declaration in one step. Demonstration data — no airline is connected.",
+    "Live fare search via Duffel. Book a flight in a few taps — the eTravel declaration is still filed separately for now.",
   alternates: { canonical: "/app/flights" },
 };
 
 export default function FlightsPage() {
-  return <FlightsScreen />;
+  return (
+    <main className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-slate-50">
+      <FlightsScreen />
+    </main>
+  );
 }
