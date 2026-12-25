@@ -94,6 +94,53 @@ const MODE_SUBCOPY: Record<Mode, string> = {
   unknown: "Fare search powered by Duffel. eTravel is filed separately for now.",
 };
 
+/** Currencies the display selector offers. PHP first, and the default. */
+const DISPLAY_CURRENCIES = ["PHP", "USD", "AED", "SGD"] as const;
+type DisplayCurrency = (typeof DISPLAY_CURRENCIES)[number];
+
+/**
+ * Our service fee, in pesos. It mirrors SERVICE_FEE_PHP in
+ * src/app/api/flights/search/route.ts, which applies it to peso fares. It is
+ * held here too so the fee can be shown as an estimate in another display
+ * currency. It is never added to anything sent to Duffel.
+ */
+const SERVICE_FEE_PHP = 350;
+
+type FxTable = { rates: Record<string, number>; date: string; source: string };
+/** Keyed by base currency. `null` means a lookup was tried and failed. */
+type FxState = Record<string, FxTable | null>;
+
+/**
+ * Format with Intl so each currency gets its own fraction rules, then put the
+ * code after the number. The code is used rather than a symbol on purpose:
+ * USD and SGD both render as "$", and a peso sign on a non-peso fare is
+ * exactly the confusion this selector exists to remove.
+ */
+function money(amount: number, currency: string): string {
+  try {
+    const parts = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      currencyDisplay: "code",
+    }).formatToParts(amount);
+    const num = parts
+      .filter((p) => p.type !== "currency" && p.type !== "literal")
+      .map((p) => p.value)
+      .join("");
+    return `${num} ${currency}`;
+  } catch {
+    return `${amount.toFixed(2)} ${currency}`;
+  }
+}
+
+/** Convert, or null when no rate is held for that pair. */
+function convert(amount: number, from: string, to: string, fx: FxState): number | null {
+  if (from === to) return amount;
+  const table = fx[from];
+  const rate = table?.rates?.[to];
+  return typeof rate === "number" ? amount * rate : null;
+}
+
 /** "2027-02-15T08:30:00" -> "08:30". Read off the string so an airport-local
  *  time is never shifted into the viewer's timezone. */
 function timeOf(iso: string | null): string | null {
@@ -157,6 +204,33 @@ export function FlightsScreen() {
   // Offers whose logo image failed to load, so the card falls back to the
   // lettered avatar instead of leaving a broken image in the layout.
   const [logoFailed, setLogoFailed] = useState<Record<string, true>>({});
+  const [display, setDisplay] = useState<DisplayCurrency>("PHP");
+  const [fx, setFx] = useState<FxState>({});
+
+  /**
+   * Pull rates for each currency we need to convert *from*: whatever Duffel
+   * quoted, plus PHP for the service fee. Usually one request.
+   */
+  async function loadFx(bases: string[]) {
+    const wanted = Array.from(new Set(bases.filter(Boolean)));
+    const results = await Promise.all(
+      wanted.map(async (base) => {
+        try {
+          const r = await fetch(`/api/flights/fx?base=${encodeURIComponent(base)}`);
+          const j = await r.json();
+          if (!r.ok || !j?.ok || !j?.rates) return [base, null] as const;
+          return [base, { rates: j.rates, date: j.date || "", source: j.source || "" }] as const;
+        } catch {
+          return [base, null] as const;
+        }
+      }),
+    );
+    setFx((prev) => {
+      const next = { ...prev };
+      for (const [base, table] of results) next[base] = table;
+      return next;
+    });
+  }
   const [searched, setSearched] = useState(false);
   const [status, setStatus] = useState<Status>({
     kind: "idle",
@@ -200,6 +274,12 @@ export function FlightsScreen() {
       setMode((data.mode as Mode) ?? null);
       setOffers(data.offers || []);
       if (data.offers?.length) {
+        // Rates for every currency we may convert from: Duffel's, plus PHP
+        // for the service fee. Fire and forget — cards render without it.
+        void loadFx([
+          ...(data.offers as Offer[]).map((o) => o.currency),
+          "PHP",
+        ]);
         setStatus({
           kind: "info",
           text: `${data.offers.length} fare${data.offers.length === 1 ? "" : "s"} found for ${from.code} → ${to.code}.`,
@@ -385,7 +465,9 @@ export function FlightsScreen() {
             <Receipt className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
             <div>
               <dt className="font-semibold text-slate-700">PHP 350 service fee</dt>
-              <dd className="text-slate-500">Added to peso fares only. No currency conversion.</dd>
+              <dd className="text-slate-500">
+                Our fee, charged in pesos. Shown as an estimate in other currencies.
+              </dd>
             </div>
           </div>
           <div className="flex items-start gap-2">
@@ -432,8 +514,59 @@ export function FlightsScreen() {
         )}
       </div>
 
+      {/* ---------- Display currency ---------- */}
+      {offers.length > 0 && (
+        <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Display currency
+            </p>
+            {(() => {
+              // Name the source behind any converted figure on screen.
+              const used = fx[offers[0]?.currency] ?? fx.PHP;
+              if (display === offers[0]?.currency && display === "PHP") return null;
+              if (!used) {
+                return (
+                  <p className="mt-0.5 text-[11px] text-amber-700">
+                    Rates unavailable — fares shown as Duffel quoted them.
+                  </p>
+                );
+              }
+              return (
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  Indicative rates{used.source ? ` from ${used.source}` : ""}
+                  {used.date ? `, ${used.date}` : ""}. Duffel&rsquo;s own currency is what gets
+                  booked.
+                </p>
+              );
+            })()}
+          </div>
+          <div
+            role="group"
+            aria-label="Display currency"
+            className="grid grid-cols-4 gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm sm:inline-flex"
+          >
+            {DISPLAY_CURRENCIES.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-pressed={display === c}
+                onClick={() => setDisplay(c)}
+                className={`rounded-lg px-4 py-2 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-lp-primary/40 ${
+                  display === c
+                    ? "bg-lp-ink text-white shadow-sm"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* ---------- Results ---------- */}
-      <section aria-label="Fares" className="mt-6 space-y-3">
+      <section aria-label="Fares" className="mt-4 space-y-3">
         {loading && offers.length === 0 ? (
           [0, 1, 2].map((i) => (
             <div
@@ -455,7 +588,23 @@ export function FlightsScreen() {
           ))
         ) : offers.length > 0 ? (
           offers.map((f) => {
-            const feeApplies = f.fee_php !== null && f.grand_total !== null;
+            // --- Pricing -------------------------------------------------
+            // The fare is Duffel's, in Duffel's currency. The fee is ours, in
+            // pesos. Each is exact only when it is already in the currency on
+            // screen; anything converted is marked an estimate. Nothing here
+            // changes what is sent to Duffel.
+            const fareAmount = parseFloat(f.base_amount);
+            const fareConverted = Number.isFinite(fareAmount)
+              ? convert(fareAmount, f.currency, display, fx)
+              : null;
+            const feeConverted = convert(SERVICE_FEE_PHP, "PHP", display, fx);
+            const fareIsExact = f.currency === display;
+            const feeIsExact = display === "PHP";
+            const totalConverted =
+              fareConverted !== null && feeConverted !== null ? fareConverted + feeConverted : null;
+            const totalIsExact = fareIsExact && feeIsExact;
+            const conversionMissing = fareConverted === null;
+
             const dep = timeOf(f.departing_at);
             const arr = timeOf(f.arriving_at);
             const depDay = dayOf(f.departing_at);
@@ -557,19 +706,47 @@ export function FlightsScreen() {
 
                   {/* Price + CTA */}
                   <div className="shrink-0 border-t border-slate-100 pt-4 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0 sm:text-right">
-                    <div className="text-2xl font-bold tracking-tight text-lp-ink">
-                      {feeApplies ? f.grand_total : f.base_amount}{" "}
-                      <span className="text-sm font-semibold text-slate-500">{f.currency}</span>
-                    </div>
-                    {feeApplies ? (
-                      <p className="mt-1 text-xs text-slate-500">
-                        {f.base_amount} fare + {f.fee_php} service fee
-                      </p>
+                    {conversionMissing ? (
+                      <>
+                        <div className="text-2xl font-bold tracking-tight text-lp-ink">
+                          {money(fareAmount, f.currency)}
+                        </div>
+                        <p className="mt-1 max-w-[16rem] text-xs text-amber-700">
+                          Conversion unavailable right now.
+                        </p>
+                        <p className="mt-0.5 max-w-[16rem] text-xs text-slate-500">
+                          {money(SERVICE_FEE_PHP, "PHP")} service fee is not included in this
+                          total.
+                        </p>
+                      </>
                     ) : (
-                      <p className="mt-1 max-w-[15rem] text-xs text-slate-500">
-                        Base fare in {f.currency}. PHP 350 service fee not included in this total
-                        yet.
-                      </p>
+                      <>
+                        <div className="text-2xl font-bold tracking-tight text-lp-ink">
+                          {!totalIsExact && <span className="text-slate-400">≈ </span>}
+                          {money(totalConverted ?? fareConverted ?? fareAmount, display)}
+                        </div>
+                        <p className="mt-1 max-w-[16rem] text-xs text-slate-500">
+                          {fareIsExact ? "" : "≈ "}
+                          {money(fareConverted as number, display)} fare
+                          {feeConverted !== null && (
+                            <>
+                              {" + "}
+                              {feeIsExact ? "" : "≈ "}
+                              {money(feeConverted, display)} service fee
+                            </>
+                          )}
+                        </p>
+                        {!totalIsExact && (
+                          <p className="mt-0.5 max-w-[16rem] text-[11px] text-slate-400">
+                            Estimate. Nothing is charged on this page.
+                          </p>
+                        )}
+                        {!fareIsExact && (
+                          <p className="mt-0.5 max-w-[16rem] text-xs text-slate-500">
+                            Original fare: {money(fareAmount, f.currency)}
+                          </p>
+                        )}
+                      </>
                     )}
                     <button
                       type="button"
