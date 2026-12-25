@@ -33,6 +33,8 @@ type Offer = {
   offer_id: string;
   passenger_ids: string[];
   airline: string;
+  airline_logo_url: string | null;
+  airline_iata: string | null;
   from?: string;
   to?: string;
   from_name: string | null;
@@ -135,6 +137,9 @@ export function FlightsScreen() {
   const [mode, setMode] = useState<Mode | null>(null);
   const [loading, setLoading] = useState(false);
   const [bookingOfferId, setBookingOfferId] = useState<string | null>(null);
+  // Offers whose logo image failed to load, so the card falls back to the
+  // lettered avatar instead of leaving a broken image in the layout.
+  const [logoFailed, setLogoFailed] = useState<Record<string, true>>({});
   const [searched, setSearched] = useState(false);
   const [status, setStatus] = useState<Status>({
     kind: "idle",
@@ -151,6 +156,7 @@ export function FlightsScreen() {
     setStatus({ kind: "info", text: "Searching live fares…" });
     setOffers([]);
     setMode(null);
+    setLogoFailed({});
     setSearched(true);
     try {
       const res = await fetch("/api/flights/search", {
@@ -434,6 +440,7 @@ export function FlightsScreen() {
             const stops = stopsLabel(f.stops);
             const hasTimeline = Boolean(dep || arr);
             const isBooking = bookingOfferId === f.id;
+            const showLogo = Boolean(f.airline_logo_url) && !logoFailed[f.id];
 
             return (
               <article
@@ -443,12 +450,29 @@ export function FlightsScreen() {
                 <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
                   {/* Airline + itinerary */}
                   <div className="flex min-w-0 flex-1 items-start gap-4">
-                    <div
-                      aria-hidden
-                      className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-lp-primary to-violet-600 text-base font-bold text-white shadow-sm"
-                    >
-                      {f.airline.charAt(0).toUpperCase()}
-                    </div>
+                    {/* Airline mark. Fixed 44px box either way, so swapping a
+                        logo for the lettered fallback never shifts the row. */}
+                    {showLogo ? (
+                      <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={f.airline_logo_url as string}
+                          alt={`${f.airline} logo`}
+                          width={32}
+                          height={32}
+                          loading="lazy"
+                          className="h-full w-full object-contain"
+                          onError={() => setLogoFailed((prev) => ({ ...prev, [f.id]: true }))}
+                        />
+                      </div>
+                    ) : (
+                      <div
+                        aria-hidden
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-lp-primary to-violet-600 text-base font-bold text-white shadow-sm"
+                      >
+                        {(f.airline_iata || f.airline.charAt(0)).slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
 
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">

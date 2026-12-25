@@ -113,6 +113,11 @@ export async function POST(req: Request) {
         offer_id: o.id,
         passenger_ids,
         airline: o.owner?.name || "Airline",
+        // Airline branding, only ever as Duffel itself serves it. Null when
+        // the carrier has no artwork on the offer — the UI falls back to a
+        // lettered avatar rather than sourcing a logo from anywhere else.
+        airline_logo_url: o.owner?.logo_symbol_url || o.owner?.logo_lockup_url || null,
+        airline_iata: o.owner?.iata_code || null,
         from: slice?.origin?.iata_code,
         to: slice?.destination?.iata_code,
         from_name: slice?.origin?.name ?? null,
